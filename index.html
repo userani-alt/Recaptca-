@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Terproteksi Captcha</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google reCAPTCHA API -->
+    <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+        #game-canvas {
+            border: 4px solid #334155;
+            background-color: #1e293b;
+            display: none;
+            max-width: 100%;
+            max-height: 80vh;
+        }
+        .login-card {
+            background-color: #1e293b;
+            padding: 2rem;
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+        }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <!-- Layar Login -->
+    <div id="login-screen" class="login-card">
+        <h1 class="text-3xl font-bold mb-6 text-blue-400">Gatekeeper Game</h1>
+        <p class="mb-4 text-slate-400 text-sm">Masukkan password dan verifikasi captcha untuk bermain.</p>
+        
+        <div class="space-y-4">
+            <input type="password" id="password-input" placeholder="Password (Coba: admin123)" 
+                class="w-full p-3 rounded bg-slate-800 border border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-white">
+            
+            <!-- Google reCAPTCHA Widget -->
+            <!-- GANTI data-sitekey DI BAWAH DENGAN SITE KEY ANDA -->
+            <div id="recaptcha-container" class="flex justify-center">
+                <div class="g-recaptcha" data-sitekey="6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI" data-callback="onCaptchaSuccess"></div>
+            </div>
+
+            <button id="login-btn" onclick="checkLogin()" 
+                class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded transition duration-200">
+                Masuk ke Game
+            </button>
+        </div>
+        <p id="error-msg" class="text-red-500 mt-4 text-sm hidden">Password salah atau Captcha belum diisi!</p>
+    </div>
+
+    <!-- Layar Game -->
+    <div id="game-container" class="hidden flex flex-col items-center">
+        <div class="mb-4 text-center">
+            <h2 class="text-2xl font-bold">Game Berjalan!</h2>
+            <p>Skor: <span id="score-val">0</span> | Gunakan Mouse/Sentuh untuk gerakkan kotak biru</p>
+        </div>
+        <canvas id="game-canvas" width="600" height="400"></canvas>
+        <button onclick="location.reload()" class="mt-4 text-slate-500 hover:text-white underline">Logout</button>
+    </div>
+
+    <script>
+        const CORRECT_PASSWORD = "admin123"; // Ganti sesuai keinginan
+        let isCaptchaVerified = false;
+
+        // Callback saat reCAPTCHA berhasil dijawab
+        function onCaptchaSuccess(response) {
+            isCaptchaVerified = true;
+            document.getElementById('error-msg').classList.add('hidden');
+        }
+
+        function checkLogin() {
+            const passInput = document.getElementById('password-input').value;
+            const errorMsg = document.getElementById('error-msg');
+
+            // Cek Password dan Status Captcha
+            // Catatan: Di aplikasi nyata, verifikasi token g-recaptcha-response harus dilakukan di sisi server (backend)
+            if (passInput === CORRECT_PASSWORD && isCaptchaVerified) {
+                startGame();
+            } else {
+                errorMsg.classList.remove('hidden');
+                if (!isCaptchaVerified) {
+                    errorMsg.innerText = "Selesaikan Captcha terlebih dahulu!";
+                } else {
+                    errorMsg.innerText = "Password salah!";
+                }
+            }
+        }
+
+        // --- Logika Game Sederhana ---
+        function startGame() {
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('game-container').classList.remove('hidden');
+            const canvas = document.getElementById('game-canvas');
+            canvas.style.display = 'block';
+            
+            const ctx = canvas.getContext('2d');
+            let score = 0;
+            let gameActive = true;
+
+            const player = {
+                x: 300,
+                y: 350,
+                w: 30,
+                h: 30,
+                color: '#60a5fa'
+            };
+
+            const obstacles = [];
+
+            // Input handling (Mouse & Touch)
+            function updatePlayerPos(e) {
+                const rect = canvas.getBoundingClientRect();
+                const root = document.documentElement;
+                let clientX;
+                
+                if (e.touches) {
+                    clientX = e.touches[0].clientX;
+                } else {
+                    clientX = e.clientX;
+                }
+
+                player.x = clientX - rect.left - player.w / 2;
+                
+                // Keep in bounds
+                if (player.x < 0) player.x = 0;
+                if (player.x > canvas.width - player.w) player.x = canvas.width - player.w;
+            }
+
+            canvas.addEventListener('mousemove', updatePlayerPos);
+            canvas.addEventListener('touchmove', (e) => {
+                e.preventDefault();
+                updatePlayerPos(e);
+            }, { passive: false });
+
+            function spawnObstacle() {
+                if (!gameActive) return;
+                obstacles.push({
+                    x: Math.random() * (canvas.width - 20),
+                    y: -20,
+                    w: 20,
+                    h: 20,
+                    speed: 3 + Math.random() * 4,
+                    color: '#ef4444'
+                });
+                setTimeout(spawnObstacle, 1000 - Math.min(score * 10, 800));
+            }
+
+            function update() {
+                if (!gameActive) return;
+
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Draw Player
+                ctx.fillStyle = player.color;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = player.color;
+                ctx.fillRect(player.x, player.y, player.w, player.h);
+                ctx.shadowBlur = 0;
+
+                // Update & Draw Obstacles
+                for (let i = obstacles.length - 1; i >= 0; i--) {
+                    let o = obstacles[i];
+                    o.y += o.speed;
+
+                    ctx.fillStyle = o.color;
+                    ctx.fillRect(o.x, o.y, o.w, o.h);
+
+                    // Collision check
+                    if (
+                        player.x < o.x + o.w &&
+                        player.x + player.w > o.x &&
+                        player.y < o.y + o.h &&
+                        player.y + player.h > o.y
+                    ) {
+                        gameOver();
+                    }
+
+                    // Remove off-screen
+                    if (o.y > canvas.height) {
+                        obstacles.splice(i, 1);
+                        score++;
+                        document.getElementById('score-val').innerText = score;
+                    }
+                }
+
+                requestAnimationFrame(update);
+            }
+
+            function gameOver() {
+                gameActive = false;
+                ctx.fillStyle = 'rgba(0,0,0,0.7)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = 'white';
+                ctx.font = '30px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('GAME OVER!', canvas.width/2, canvas.height/2);
+                ctx.font = '20px Arial';
+                ctx.fillText('Skor Akhir: ' + score, canvas.width/2, canvas.height/2 + 40);
+                ctx.fillText('Klik untuk main lagi', canvas.width/2, canvas.height/2 + 80);
+                
+                canvas.onclick = () => {
+                    location.reload();
+                };
+            }
+
+            spawnObstacle();
+            update();
+        }
+    </script>
+</body>
+</html>
+
+  
